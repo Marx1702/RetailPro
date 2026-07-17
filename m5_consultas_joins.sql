@@ -1,7 +1,8 @@
 -- ==============================================================================
 -- Archivo: m5_consultas_joins.sql
--- Base de Datos: Ventas_Tech_DB
+-- Base de Datos: retailpro
 -- Descripción: Consultas con JOINs para enriquecimiento de datos y vistas de Power BI
+-- Compatibilidad: Microsoft SQL Server (T-SQL)
 -- ==============================================================================
 
 -- ------------------------------------------------------------------------------
@@ -9,86 +10,93 @@
 -- Combina toda la información en una sola vista plana o "sábana" de datos
 -- ------------------------------------------------------------------------------
 SELECT 
-    v.fecha_venta,
-    c.nombre AS nombre_cliente,
-    c.segmento,
-    t.region,
-    p.nombre_producto,
-    cat.nombre_categoria AS categoria,
-    v.cantidad,
-    v.precio_unitario,
-    (v.cantidad * v.precio_unitario) AS total_venta,
-    v.canal
+    v.fecha,
+    c.id_cliente,
+    c.genero AS segmento_cliente,
+    c.ubicacion AS region,
+    p.nombre AS nombre_producto,
+    p.categoria,
+    dv.cantidad,
+    dv.precio_unitario,
+    (dv.cantidad * dv.precio_unitario) AS total_linea,
+    s.tipo AS canal_venta
 FROM 
-    ventas v
+    dbo.ventas v
 INNER JOIN 
-    clientes c ON v.id_cliente = c.id_cliente
+    dbo.detalle_ventas dv ON v.id_venta = dv.id_venta
 INNER JOIN 
-    territorios t ON c.id_territorio = t.id_territorio
+    dbo.clientes c ON v.id_cliente = c.id_cliente
 INNER JOIN 
-    productos p ON v.id_producto = p.id_producto
+    dbo.productos p ON dv.id_producto = p.id_producto
 INNER JOIN 
-    categorias cat ON p.id_categoria = cat.id_categoria;
+    dbo.sucursales s ON v.id_sucursal = s.id_sucursal;
+
+--Resultado obtenido: Una tabla con todas las columnas de interés para análisis y visualización en Power BI,
+--incluyendo fecha de venta, información del cliente, detalles del producto, cantidad vendida, precio unitario, total por línea y canal de venta.
 
 
 -- ------------------------------------------------------------------------------
 -- Consulta 2 — Clientes sin ventas (LEFT JOIN)
--- Identifica clientes registrados en el CRM que nunca concretaron una compra
+-- Identifica clientes registrados en la BD que nunca concretaron una compra
 -- ------------------------------------------------------------------------------
 SELECT 
-    c.nombre,
-    c.email,
-    c.fecha_registro
+    c.id_cliente,
+    c.genero,
+    c.ubicacion,
+    c.edad
 FROM 
-    clientes c
+    dbo.clientes c
 LEFT JOIN 
-    ventas v ON c.id_cliente = v.id_cliente
+    dbo.ventas v ON c.id_cliente = v.id_cliente
 WHERE 
     v.id_venta IS NULL;
 
+--Resultado obtenido: Una lista vacia ya que todos los clientes han realizado al menos una compra, lo que indica que no hay clientes sin ventas en la base de datos.
 
 -- ------------------------------------------------------------------------------
 -- Consulta 3 — Productos sin ventas (LEFT JOIN)
 -- Identifica el inventario inmovilizado o artículos sin demanda
 -- ------------------------------------------------------------------------------
 SELECT 
-    p.nombre_producto,
-    cat.nombre_categoria AS categoria,
+    p.nombre AS nombre_producto,
+    p.categoria,
     p.precio
 FROM 
-    productos p
-INNER JOIN 
-    categorias cat ON p.id_categoria = cat.id_categoria
+    dbo.productos p
 LEFT JOIN 
-    ventas v ON p.id_producto = v.id_producto
+    dbo.detalle_ventas dv ON p.id_producto = dv.id_producto
 WHERE 
-    v.id_venta IS NULL;
+    dv.id_detalle IS NULL;
 
-
+--Resultado obtenido: Nos ha devuelto un solo objeto que no ha salido en ninguna venta, lo que indica que hay un producto sin ventas en la base de datos.
 -- ------------------------------------------------------------------------------
 -- Consulta 4 — Consolidado por canal (UNION ALL)
--- Unifica flujos de ventas y agrupa el total facturado por origen
+-- Unifica flujos de ventas y agrupa el total facturado por origen (Tipo de Sucursal)
 -- ------------------------------------------------------------------------------
 WITH ConsolidadoCanales AS (
-    -- Bloque 1: Ventas Online
+    -- Bloque 1: Ventas en sucursales tipo "Shopping"
     SELECT 
-        'Online' AS canal,
-        (cantidad * precio_unitario) AS total_venta
+        'Shopping' AS canal,
+        v.total_venta
     FROM 
-        ventas
+        dbo.ventas v
+    INNER JOIN 
+        dbo.sucursales s ON v.id_sucursal = s.id_sucursal
     WHERE 
-        canal = 'Online'
+        s.tipo = 'Shopping'
         
     UNION ALL
     
-    -- Bloque 2: Ventas Presenciales
+    -- Bloque 2: Ventas en sucursales tipo "Centro"
     SELECT 
-        'Presencial' AS canal,
-        (cantidad * precio_unitario) AS total_venta
+        'Centro' AS canal,
+        v.total_venta
     FROM 
-        ventas
+        dbo.ventas v
+    INNER JOIN 
+        dbo.sucursales s ON v.id_sucursal = s.id_sucursal
     WHERE 
-        canal = 'Presencial'
+        s.tipo = 'Centro'
 )
 SELECT 
     canal,
@@ -97,3 +105,5 @@ FROM
     ConsolidadoCanales
 GROUP BY 
     canal;
+
+--Resultado obtenido: Un resumen consolidado de las ventas totales por canal.
